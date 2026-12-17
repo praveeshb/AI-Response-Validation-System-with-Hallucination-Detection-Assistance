@@ -115,6 +115,24 @@ project1/
    streamlit run ui/streamlit_app.py
    ```
 
+## Render deployment
+
+The repository includes a Render Blueprint that deploys:
+
+- `ai-validation-api`: FastAPI evaluation service
+- `ai-validation-ui`: Streamlit dashboard
+
+The Blueprint uses Render's free tier. SQLite history is stored in `/tmp` and
+is reset when the free API service restarts or redeploys.
+
+1. Push the repository to GitHub.
+2. In Render, create a new Blueprint from this repository.
+3. Select `render.yaml`.
+4. Enter the optional `OPENAI_API_KEY` when prompted.
+5. Apply the Blueprint and wait for both services to finish deploying.
+
+The UI uses `https://ai-validation-api.onrender.com` as the API URL.
+
 ## API Endpoints
 
 ### POST /api/evaluation/submit
@@ -159,8 +177,20 @@ for each row, so one failed evaluation does not hide successful rows.
 
 The Streamlit batch tab accepts CSV files with required `question` and
 `ai_response` columns (`answer` is also accepted), plus optional
-`reference_answer` and `source_document` columns. It displays a verdict and
-dimension-score summary with expandable per-row reasoning and flagged claims.
+`reference_answer`, `source_document`, and `ai_system` (or `model`) columns.
+Successful evaluations are stored in SQLite, displayed with per-row reasoning
+and flagged claims, and can be exported as a structured PDF report. The
+evaluation dashboard reads the same stored records and supports filters for
+batch, verdict, score, AI system, and flagged claims.
+
+Evaluation history is stored at `data/evaluations.db` by default. Override the
+location with `EVALUATION_DB_PATH` if needed. The API exposes
+`GET /api/evaluation/history` for all saved records and accepts a `batch_id`
+query parameter to retrieve one batch.
+
+See [Milestone 4 technical documentation and demonstration guide](docs/MILESTONE4.md)
+for dashboard metrics, report contents, validation, and comparing responses
+from two separately identified AI systems.
 
 ## Evaluation Methodology
 
@@ -209,8 +239,17 @@ hallucination flags. CSV parsing and weighted verdict behavior are covered by:
 python -m unittest tests/test_milestone3.py
 ```
 
+### Milestone 4 Validation
+
+The evaluation history, dashboard metrics, and PDF report generation have
+focused offline tests:
+
+```bash
+python -m unittest tests/test_milestone4.py
+```
+
+See [Milestone 4 technical documentation and demonstration guide](docs/MILESTONE4.md)
+for the end-to-end testing checklist and final demonstration workflow.
+
 ## Future Enhancements
-- Evaluation report generation
-- Advanced visualization dashboard
 - Custom dataset upload support
-- Multi-model comparison

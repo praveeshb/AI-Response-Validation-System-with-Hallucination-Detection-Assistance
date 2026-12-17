@@ -5,6 +5,11 @@ import streamlit as st
 from dotenv import load_dotenv
 
 from batch_utils import parse_evaluation_csv
+from dashboard_utils import (
+    compare_ai_systems,
+    dashboard_metrics,
+    filter_evaluations,
+)
 
 load_dotenv()
 
@@ -31,11 +36,17 @@ def main():
         "A weighted verdict combines the dimension scores."
     )
 
-    single_tab, batch_tab = st.tabs(["Single evaluation", "Batch evaluation"])
+    single_tab, batch_tab, dashboard_tab = st.tabs([
+        "Single evaluation",
+        "Batch evaluation",
+        "Evaluation dashboard",
+    ])
     with single_tab:
         show_single_evaluation()
     with batch_tab:
         show_batch_evaluation()
+    with dashboard_tab:
+        show_dashboard()
 
 
 def show_single_evaluation():
@@ -51,6 +62,10 @@ def show_single_evaluation():
         source_document = st.text_area(
             "Source document (optional)",
             placeholder="Enter supporting source text...",
+        )
+        ai_system = st.text_input(
+            "AI system or model (optional)",
+            placeholder="For example: GPT-4 or Claude",
         )
         submitted = st.form_submit_button("Evaluate response", type="primary")
 
@@ -70,6 +85,7 @@ def show_single_evaluation():
                     "ai_response": ai_response,
                     "reference_answer": reference_answer or None,
                     "source_document": source_document or None,
+                    "ai_system": ai_system or None,
                 },
                 timeout=60,
             )
@@ -86,14 +102,16 @@ def show_batch_evaluation():
     st.subheader("Evaluate a CSV file")
     st.write(
         "Required columns: `question` and `ai_response` (or `answer`). "
-        "Optional columns: `reference_answer` and `source_document`."
+        "Optional columns: `reference_answer`, `source_document`, and "
+        "`ai_system` (or `model`)."
     )
     st.download_button(
         "Download CSV example",
         data=(
-            "question,ai_response,reference_answer,source_document\n"
+            "question,ai_response,reference_answer,source_document,ai_system\n"
             '"What is the capital of France?","Paris is the capital of France.",'
-            '"Paris is the capital of France.","Paris is the capital of France."\n'
+            '"Paris is the capital of France.","Paris is the capital of France.",'
+            '"Example AI system"\n'
         ),
         file_name="evaluation-example.csv",
         mime="text/csv",
@@ -178,6 +196,25 @@ def display_batch_results(batch):
             alt="Batch evaluation verdict and dimension score summary",
         )
 
+    batch_id = batch.get("batch_id")
+    if batch_id:
+        try:
+            report = requests.get(
+                f"{API_URL}/api/evaluation/report",
+                params={"batch_id": batch_id},
+                timeout=60,
+            )
+            report.raise_for_status()
+            st.download_button(
+                "Download PDF report",
+                data=report.content,
+                file_name=f"evaluation-{batch_id}.pdf",
+                mime="application/pdf",
+                key=f"download_report_{batch_id}",
+            )
+        except requests.exceptions.RequestException as error:
+            st.error(f"Could not generate the PDF report: {error}")
+
     for item in results:
         result = item.get("result")
         if result is None:
@@ -190,6 +227,140 @@ def display_batch_results(batch):
             f"Row {item.get('row_number')}: {result.get('verdict', 'Unknown')}"
         ):
             display_results(result, compact=True)
+
+
+def show_dashboard():
+    st.subheader("Evaluation dashboard")
+    try:
+        response = requests.get(
+            f"{API_URL}/api/evaluation/history",
+            timeout=60,
+        )
+        response.raise_for_status()
+        records = response.json().get("evaluations", [])
+    except (requests.exceptions.RequestException, ValueError) as error:
+        st.error(f"Could not load evaluation history: {error}")
+        return
+
+    if not records:
+        st.info("No evaluations have been stored yet.")
+        return
+
+    batch_ids = ["All"] + sorted({
+        record.get("batch_id") for record in records
+        if record.get("batch_id")
+    })
+    systems = ["All"] + sorted({
+        record.get("ai_system") for record in records
+        if record.get("ai_system")
+    })
+    batch_id = st.selectbox("Batch", batch_ids, key="dashboard_batch")
+    verdict = st.segmented_control(
+        "Verdict",
+        ["All", "Pass", "Needs Improvement", "Fail"],
+        default="All",
+        key="dashboard_verdict",
+    )
+    ai_system = st.selectbox(
+        "AI system",
+        systems,
+        key="dashboard_ai_system",
+    )
+    min_score, max_score = st.slider(
+        "Weighted score range",
+        min_value=0.0,
+        max_value=10.0,
+        value=(0.0, 10.0),
+        step=0.5,
+        key="dashboard_score_range",
+    )
+    flagged_only = st.toggle(
+        "Only show flagged hallucination claims",
+        key="dashboard_flagged",
+    )
+
+    filtered = filter_evaluations(
+        records,
+        batch_id=None if batch_id == "All" else batch_id,
+        verdict=verdict,
+        min_score=min_score,
+        max_score=max_score,
+        ai_system=ai_system,
+        flagged_only=flagged_only,
+    )
+    metrics = dashboard_metrics(filtered)
+
+    columns = st.columns(4)
+    columns[0].metric("Evaluations", metrics["total"])
+    columns[1].metric("Pass rate", f"{metrics['pass_rate']:.1f}%")
+    columns[2].metric("Average score", f"{metrics['average_score']:.2f} / 10")
+    columns[3].metric("Flagged claims", metrics["flagged_claims"])
+
+    dimension_data = {
+        dimension: score
+        for dimension, score in metrics["average_dimensions"].items()
+    }
+    if dimension_data:
+        st.bar_chart(
+            dimension_data,
+            horizontal=True,
+            alt="Average evaluation score by dimension",
+        )
+
+    st.subheader("Stored evaluations")
+    if filtered:
+        st.dataframe(
+            [
+                {
+                    "created_at": record.get("created_at"),
+                    "batch_id": record.get("batch_id") or "",
+                    "ai_system": record.get("ai_system") or "",
+                    "question": record.get("question"),
+                    "verdict": record.get("verdict"),
+                    "weighted_score": record.get("weighted_score"),
+                    "flagged_claims": len(
+                        record.get("agent_results", {})
+                        .get("hallucination", {})
+                        .get("flagged_claims", [])
+                    ),
+                }
+                for record in filtered
+            ],
+            hide_index=True,
+            alt="Stored evaluation history",
+        )
+    else:
+        st.info("No evaluations match the selected filters.")
+
+    show_model_comparison(filtered, systems)
+
+
+def show_model_comparison(records, systems):
+    identified = [system for system in systems if system != "All"]
+    if len(identified) < 2:
+        return
+    st.subheader("Compare two AI systems")
+    left, right = st.columns(2)
+    system_a = left.selectbox(
+        "First AI system",
+        identified,
+        key="comparison_system_a",
+    )
+    remaining = [system for system in identified if system != system_a]
+    system_b = right.selectbox(
+        "Second AI system",
+        remaining,
+        key="comparison_system_b",
+    )
+    comparison = compare_ai_systems(records, system_a, system_b)
+    if comparison:
+        st.dataframe(
+            comparison,
+            hide_index=True,
+            alt="Comparison of two AI systems on matching questions",
+        )
+    else:
+        st.info("No matching questions were evaluated by both selected systems.")
 
 
 def display_results(result, compact=False):

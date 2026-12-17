@@ -1,0 +1,34 @@
+services:
+  - type: web
+    runtime: python
+    name: ai-validation-api
+    plan: free
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: uvicorn app.main:app --host 0.0.0.0 --port $PORT
+    healthCheckPath: /api/evaluation/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: EVALUATION_DB_PATH
+        value: /tmp/evaluations.db
+      - key: CHROMA_PERSIST_DIR
+        value: /tmp/chroma
+      - key: OPENAI_API_KEY
+        sync: false
+
+  - type: web
+    runtime: python
+    name: ai-validation-ui
+    plan: free
+    branch: main
+    buildCommand: pip install -r requirements.txt
+    startCommand: streamlit run ui/streamlit_app.py --server.address=0.0.0.0 --server.port=$PORT --server.headless=true
+    healthCheckPath: /_stcore/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: API_URL
+        value: https://ai-validation-api.onrender.com

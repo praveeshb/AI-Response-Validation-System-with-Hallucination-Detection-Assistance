@@ -13,6 +13,11 @@ class Config:
     # Vector Database
     CHROMA_PERSIST_DIR = os.getenv("CHROMA_PERSIST_DIR", "./data/chroma")
 
+    # Evaluation history
+    EVALUATION_DB_PATH = os.getenv(
+        "EVALUATION_DB_PATH", "./data/evaluations.db"
+    )
+
     # Application Settings
     APP_HOST = os.getenv("APP_HOST", "0.0.0.0")
     APP_PORT = int(os.getenv("APP_PORT", "8000"))

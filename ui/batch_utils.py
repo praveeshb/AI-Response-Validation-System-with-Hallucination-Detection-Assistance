@@ -29,19 +29,30 @@ def parse_evaluation_csv(content: bytes) -> List[Dict[str, Any]]:
         raise ValueError("CSV is missing required column(s): " + ", ".join(missing_columns))
 
     rows = []
-    for row_number, row in enumerate(reader, start=2):
-        question = (row.get(headers["question"]) or "").strip()
-        answer = (row.get(answer_column) or "").strip()
+    for row_number, csv_row in enumerate(reader, start=2):
+        question = (csv_row.get(headers["question"]) or "").strip()
+        answer = (csv_row.get(answer_column) or "").strip()
         if not question or not answer:
             raise ValueError(
                 f"CSV row {row_number} must include a non-empty question and answer."
             )
-        rows.append({
+        row = {
             "question": question,
             "ai_response": answer,
-            "reference_answer": _optional_value(row, headers.get("reference_answer")),
-            "source_document": _optional_value(row, headers.get("source_document")),
-        })
+            "reference_answer": _optional_value(
+                csv_row, headers.get("reference_answer")
+            ),
+            "source_document": _optional_value(
+                csv_row, headers.get("source_document")
+            ),
+        }
+        ai_system = _optional_value(
+            csv_row,
+            headers.get("ai_system") or headers.get("model"),
+        )
+        if ai_system:
+            row["ai_system"] = ai_system
+        rows.append(row)
 
     if not rows:
         raise ValueError("CSV must contain at least one question/answer row.")

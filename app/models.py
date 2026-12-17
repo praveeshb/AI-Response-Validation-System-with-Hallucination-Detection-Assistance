@@ -7,11 +7,17 @@ class EvaluationRequest(BaseModel):
     ai_response: str = Field(..., description="The AI-generated response to evaluate")
     reference_answer: Optional[str] = Field(None, description="Optional reference answer for comparison")
     source_document: Optional[str] = Field(None, description="Optional source document for context")
+    ai_system: Optional[str] = Field(
+        None, description="Optional AI system or model identifier"
+    )
 
 
 class BatchEvaluationRequest(BaseModel):
     evaluations: List[EvaluationRequest] = Field(
         ..., min_length=1, description="Question/answer submissions to evaluate"
+    )
+    batch_id: Optional[str] = Field(
+        None, description="Optional identifier for this batch"
     )
 
 

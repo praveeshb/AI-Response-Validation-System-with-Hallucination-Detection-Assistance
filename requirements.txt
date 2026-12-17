@@ -27,6 +27,7 @@ ragas==0.1.7
 python-dotenv==1.0.0
 aiofiles==23.2.1
 httpx==0.25.2
+reportlab==4.5.1
 
 # UI (Optional - for dashboard)
-streamlit==1.29.0
+streamlit>=1.57,<2
